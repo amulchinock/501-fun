@@ -32,11 +32,52 @@ recreation. Deleting this volume erases the database. Changing
 `POSTGRES_PASSWORD` after the volume is initialized does not change the
 existing database role's password.
 
-This provisions the database only; the Express API still uses mock data.
-When connecting the API, load `.env` explicitly: unlike Next.js, the standalone
-Express process does not automatically load it. A database client and schema
-migrations are not installed yet. This configuration is for local development,
-not production.
+### Database schema and API
+
+Once PostgreSQL is healthy, run:
+
+```bash
+npm run db:migrate
+npm run db:seed
+npm run api
+```
+
+Migrations in `db/migrations` run transactionally and are tracked in
+`schema_migrations`. Re-running `db:migrate` skips applied files; add a new
+numbered SQL file instead of editing an applied migration. Concurrent migration
+runs are serialized using a transaction-scoped advisory lock.
+
+`db:seed` is optional and inserts demo sessions `abc-123` and `abc-124`, players,
+and scores without overwriting existing records. It is safe to repeat.
+Tables separate session metadata, player profiles, and each player's score per
+session. The initial summaries are calculated from the seeded scores:
+`abc-123` has two players averaging 7.5; `abc-124` has three averaging 10.
+
+The Express API runs on port 3001 (override with `PORT`), independently of Next.js:
+
+- `GET /health` checks database connectivity; returns 503 if unavailable.
+- `GET /match-summaries` calculates player counts and average scores.
+- `GET /sessions/:id` loads the requested session, or returns 404.
+
+Server-side database code loads `.env*` through `@next/env` and uses a
+bounded `pg` connection pool. Keep database imports out of client components.
+Database errors return generic responses without exposing SQL or credentials.
+
+The WebSocket endpoint remains a per-connection demo: it loads the requested
+session from PostgreSQL, then simulates changes **in memory only**. These
+changes are neither persisted nor shared between viewers. There are no gameplay
+write endpoints yet. The session page's existing Next.js cache can also retain
+an earlier snapshot; frontend cache invalidation is not part of this integration.
+
+Run database integration tests against a running, migrated local database:
+
+```bash
+npm run test:db
+```
+
+Tests create unique fixtures inside a transaction and roll them back, preserving
+existing records. Use a development database, not production. This Docker
+configuration is for local development only.
 
 ### Next.js
 

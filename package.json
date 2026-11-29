@@ -5,6 +5,9 @@
   "scripts": {
     "api": "tsx watch lib/api.ts",
     "db:setup": "tsx scripts/setup-db.ts",
+    "db:migrate": "tsx scripts/migrate-db.ts",
+    "db:seed": "tsx scripts/seed-db.ts",
+    "test:db": "tsx --test tests/db.test.ts",
     "db:up": "docker compose up -d db",
     "db:down": "docker compose down",
     "db:status": "docker compose ps",
@@ -16,8 +19,10 @@
     "lint": "eslint"
   },
   "dependencies": {
+    "@next/env": "^16.4.6",
     "express": "^5.3.0",
     "next": "16.4.6",
+    "pg": "^8.23.1",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "ws": "^8.23.0"
@@ -26,6 +31,7 @@
     "@tailwindcss/turbopack": "4.3.3",
     "@types/express": "^5.0.6",
     "@types/node": "^20",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@types/ws": "^8.18.2",
