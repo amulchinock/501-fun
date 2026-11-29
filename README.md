@@ -2,6 +2,44 @@ This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-
 
 ## Getting Started
 
+### Local PostgreSQL
+
+Start Docker Desktop (or another Docker engine), then run from the project root:
+
+```bash
+npm run db:setup
+npm run db:up
+npm run db:status
+```
+
+The TypeScript setup script creates a git-ignored `.env` with a randomly
+generated password and a server-only `DATABASE_URL`, using owner-only file
+permissions. It never prints credentials and refuses to overwrite an existing
+`.env`. If you already have one, add `POSTGRES_PASSWORD` and a matching
+`DATABASE_URL` using `postgresql://app:<URL-encoded-password>@localhost:5432/app`.
+Never prefix the connection variable with `NEXT_PUBLIC_`.
+
+PostgreSQL 17 listens only on `127.0.0.1:5432`, with database `app` and user
+`app`. Port 5432 must be available. Wait for `db:status` to show `healthy`
+before connecting.
+
+- `npm run db:shell` opens a SQL console.
+- `npm run db:logs` follows database logs.
+- `npm run db:down` stops the service without deleting database data.
+
+Data is stored in the `postgres_data` Docker volume and survives container
+recreation. Deleting this volume erases the database. Changing
+`POSTGRES_PASSWORD` after the volume is initialized does not change the
+existing database role's password.
+
+This provisions the database only; the Express API still uses mock data.
+When connecting the API, load `.env` explicitly: unlike Next.js, the standalone
+Express process does not automatically load it. A database client and schema
+migrations are not installed yet. This configuration is for local development,
+not production.
+
+### Next.js
+
 First, run the development server:
 
 ```bash

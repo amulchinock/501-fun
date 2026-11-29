@@ -4,6 +4,12 @@
   "private": true,
   "scripts": {
     "api": "tsx watch lib/api.ts",
+    "db:setup": "tsx scripts/setup-db.ts",
+    "db:up": "docker compose up -d db",
+    "db:down": "docker compose down",
+    "db:status": "docker compose ps",
+    "db:logs": "docker compose logs -f db",
+    "db:shell": "docker compose exec db psql -U app -d app",
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
