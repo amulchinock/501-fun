@@ -9,8 +9,7 @@ import Image from 'next/image';
 // are several things that are missing which would need to be considered at a larger
 // scale. For example: reconnection, incremental back-offs, data validation/sanitisation .etc
 
-// The session object is sent up the pipe to be manipulated and sent back to give the appearance
-// of the values being updated during a running game.
+// The session ID subscribes to a server-side simulation; incoming snapshots update the view.
 export default function LiveUpdates({session}: {session: SessionData}) {
     const [matchData, setMatchData] = useState<SessionData>(session);
     const [connected, setConnected] = useState(false);
@@ -21,7 +20,7 @@ export default function LiveUpdates({session}: {session: SessionData}) {
         socket.onopen = () => {
             setConnected(true);
 
-            socket.send(JSON.stringify(matchData));
+            socket.send(JSON.stringify({ sessionID: session.sessionID }));
         };
 
         socket.onmessage = (event) => {
@@ -50,7 +49,7 @@ export default function LiveUpdates({session}: {session: SessionData}) {
             socket.onclose = null;
             socket.close();
         };
-    }, [session]);
+    }, [session.sessionID]);
 
     return (
         <div>
