@@ -93,6 +93,7 @@ wss.on("connection", (socket) => {
         const names = ['Sarah', 'Leisse', 'Dom', 'Alfie', 'Dan', 'Richard', 'Lauren', 'Joe'];
         let count = 0;
 
+        // Increase a random player's score by 1.
         matchData.players[Math.floor(Math.random() * matchData.players.length)].gameScore++;
 
 
