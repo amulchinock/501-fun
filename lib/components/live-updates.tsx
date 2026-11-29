@@ -106,10 +106,14 @@ export default function LiveUpdates({session}: {session: SessionData}) {
 
             <div className="mb-3">
                 <h2>Game video</h2>
-                <iframe width="560" height="315" src={ matchData.videoURL } title="YouTube video player" frameBorder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerPolicy="strict-origin-when-cross-origin" allowFullScreen></iframe>
+                {matchData.videoURL ? (
+                    <iframe width="560" height="315" src={ matchData.videoURL } title="YouTube video player" frameBorder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerPolicy="strict-origin-when-cross-origin" allowFullScreen></iframe>
+                ) : (
+                    <p className="mb-5">There is no video available for this match at this time.</p>
+                )}
             </div>
 
-            <aside className={`p-3 ${connected ? 'bg-amber-200' : 'bg-red-200'}`}>
+            <aside className={`p-3 ${connected ? 'bg-amber-200' : 'bg-red-200'} text-blue-300`}>
                 Websocket { connected ? "Connected" : "Disconnected" }
             </aside>
         </div>

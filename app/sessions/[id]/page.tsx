@@ -1,12 +1,13 @@
 import LiveUpdates from "@/lib/components/live-updates";
 import { type sessionID, type SessionData } from "@/lib/types";
+import { notFound } from "next/navigation";
 
 async function getSessionData(sessionId: sessionID) {
     'use cache';
     const req = await fetch(`http://localhost:3001/sessions/${sessionId}`);
 
     if (!req.ok) {
-        throw new Error('Failed to load session data');
+        notFound(); // Couldn't find session data, so trigger 404
     }
 
     return await req.json();
