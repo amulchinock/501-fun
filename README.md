@@ -125,9 +125,23 @@ npm run dev
 ```
 
 Open [http://localhost:3000](http://localhost:3000) and select a match to view its
-players and edit active-match scores. Open the same match in two tabs to see saved
-scores update in both. The demo seeds are needed to see example
+players and edit active-match scores. The demo seeds are needed to see example
 matches in a fresh database.
+
+To witness the live update behaviour:
+
+1. Open an active match, such as
+   [abc-123](http://localhost:3000/sessions/abc-123).
+2. Open the **same match record** in another browser tab by duplicating the tab
+   or copying its URL. Confirm both tabs show **Websocket Connected**.
+3. Change a player's score in one tab and press **Save**. The saved score appears
+   in the other tab without refreshing. Leave that player's input untouched in
+   the observing tab, because unfinished edits are deliberately preserved.
+4. Keep both tabs open to see automatic player arrivals appear in both roughly
+   every ten seconds, until the spare names run out.
+
+Use an active match for this demonstration: completed matches are read-only and
+do not receive automatic player arrivals.
 
 Browser saves use a Next.js rewrite from `/api/sessions/:sessionID/players/:playerID`
 to Express, avoiding browser cross-origin requests. Restart Next.js after changing
