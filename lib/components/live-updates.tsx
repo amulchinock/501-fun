@@ -3,13 +3,9 @@
 import { useEffect, useState } from "react";
 import { SessionData } from "@/lib/types";
 import Image from 'next/image';
+import ScoreEditor from "./score-editor";
 
-// This component exists to emulate the functionality of real-time updates,
-// as per the specification. As it is only intended to mock up behaviour, there
-// are several things that are missing which would need to be considered at a larger
-// scale. For example: reconnection, incremental back-offs, data validation/sanitisation .etc
-
-// The session ID subscribes to a server-side simulation; incoming snapshots update the view.
+// Subscribe by session ID; saved score changes arrive as session snapshots.
 export default function LiveUpdates({session}: {session: SessionData}) {
     const [matchData, setMatchData] = useState<SessionData>(session);
     const [connected, setConnected] = useState(false);
@@ -62,7 +58,9 @@ export default function LiveUpdates({session}: {session: SessionData}) {
                 </h1>
 
                 <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-                    View / edit game session data.
+                    {matchData.status === "active"
+                        ? "Edit a score and press Save to update the match."
+                        : "This match is completed. Final scores are read-only."}
                 </p>
             </div>
 
@@ -86,7 +84,7 @@ export default function LiveUpdates({session}: {session: SessionData}) {
                     <tbody>
                         {
                             matchData.players.map((player, index) => (
-                                <tr key={ player.name + index } className={ `border-b dark:border-neutral-600 hover:bg-neutral-100 dark:hover:bg-neutral-600 ${index % 2 !== 0 ? "bg-neutral-50 dark:bg-neutral-800" : "" }` }>
+                                <tr key={ player.playerID } className={ `border-b dark:border-neutral-600 hover:bg-neutral-100 dark:hover:bg-neutral-600 ${index % 2 !== 0 ? "bg-neutral-50 dark:bg-neutral-800" : "" }` }>
                                     <td className="px-6 py-2">
                                         <Image src={`/${player.photoURL}`} width="50" height="50" alt={player.name}></Image>
                                     </td>
@@ -94,7 +92,13 @@ export default function LiveUpdates({session}: {session: SessionData}) {
                                         { player.name }
                                     </td>
                                     <td className="px-6 py-5">
-                                        { player.gameScore }
+                                        {matchData.status === "active" ? (
+                                            <ScoreEditor
+                                                sessionID={matchData.sessionID}
+                                                player={player}
+                                                onSaved={setMatchData}
+                                            />
+                                        ) : player.gameScore}
                                     </td>
                                 </tr>
                             ))

@@ -29,7 +29,8 @@ export async function getSession(
       COALESCE(
         json_agg(
           json_build_object(
-            'name', p.name, 'photoURL', p.photo_url, 'gameScore', sp.game_score
+            'playerID', p.id, 'name', p.name,
+            'photoURL', p.photo_url, 'gameScore', sp.game_score
           ) ORDER BY sp.id
         ) FILTER (WHERE p.id IS NOT NULL),
         '[]'::json
@@ -45,4 +46,53 @@ export async function getSession(
   if (!session) return undefined;
   const { videoURL, ...details } = session;
   return videoURL === null ? details : { ...details, videoURL };
+}
+
+export async function updatePlayerScore(
+  sessionID: string,
+  playerID: string,
+  gameScore: number,
+  db: Database = pool,
+): Promise<boolean> {
+  const result = await db.query(
+    `UPDATE session_players sp SET game_score = $3
+     FROM sessions s
+     WHERE sp.session_id = s.id AND s.id = $1
+       AND sp.player_id = $2 AND s.status = 'active'`,
+    [sessionID, playerID, gameScore],
+  );
+  return result.rowCount === 1;
+}
+
+export async function addDemoPlayer(
+  sessionID: string,
+  db: Database = pool,
+): Promise<boolean> {
+  const session = await getSession(sessionID, db);
+  if (!session || session.status !== "active") return false;
+
+  const names = ["Sarah", "Leisse", "Dom", "Alfie", "Dan", "Richard", "Lauren", "Joe"];
+  const availableNames = names.filter(
+    (name) => !session.players.some((player) => player.name === name),
+  );
+  if (availableNames.length === 0) return false;
+
+  const name = availableNames[Math.floor(Math.random() * availableNames.length)];
+  const playerID = `demo-${name.toLowerCase()}`;
+  await db.query(
+    "INSERT INTO players (id, name) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING",
+    [playerID, name],
+  );
+  const result = await db.query(
+    `INSERT INTO session_players (session_id, player_id, game_score)
+     SELECT s.id, $2, 0 FROM sessions s
+     WHERE s.id = $1 AND s.status = 'active'
+       AND NOT EXISTS (
+         SELECT 1 FROM session_players sp JOIN players p ON p.id = sp.player_id
+         WHERE sp.session_id = s.id AND p.name = $3
+       )
+     ON CONFLICT (session_id, player_id) DO NOTHING`,
+    [sessionID, playerID, name],
+  );
+  return result.rowCount === 1;
 }

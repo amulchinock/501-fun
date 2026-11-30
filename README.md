@@ -62,31 +62,38 @@ Migrations in `db/migrations` run transactionally and are tracked in
 numbered SQL file instead of editing an applied migration. Concurrent migration
 runs are serialized using a transaction-scoped advisory lock.
 
-`db:seed` is optional and inserts demo sessions `abc-123` and `abc-124`, players,
+`db:seed` is optional and inserts demo sessions `abc-123`, `abc-124`, and `abc-125`, players,
 and scores without overwriting existing records. It is safe to repeat.
 Tables separate session metadata, player profiles, and each player's score per
 session. The initial summaries are calculated from the seeded scores:
 `abc-123` has two players averaging 7.5; `abc-124` has three averaging 10.
+Completed match `abc-125` has Joey on 22 and Monica on 25, averaging 23.5.
 
 The Express API runs on port 3001, independently of Next.js:
 
 - `GET /health` checks database connectivity; returns 503 if unavailable.
 - `GET /match-summaries` calculates player counts and average scores.
 - `GET /sessions/:id` loads the requested session, or returns 404.
+- `PATCH /sessions/:sessionID/players/:playerID` saves `{ "gameScore": 23 }`.
+  Scores must be integers from 0 through 2147483647. Invalid scores return 400,
+  unknown sessions/players return 404, and completed matches return 409.
 
 Server-side database code loads `.env*` through `@next/env` and uses a
 bounded `pg` connection pool. Keep database imports out of client components.
 Database errors return generic responses without exposing SQL or credentials.
 
-The WebSocket endpoint remains a per-connection demo: it loads the requested
-session from PostgreSQL, then simulates changes **in memory only**. These
-changes are neither persisted nor shared between viewers.
+To edit an active match, change a player's numeric score and press Save.
+Drafts are kept separate from incoming updates; failed saves keep the draft and
+show an error. Completed matches display read-only final scores.
 
-There are no gameplay write HTTP endpoints, due to time constraints. However,
-if I had been able to add them I would have made the UI automatically accept
-and update scores once the textbox (or similar) lost focus. I'd have either
-handled this via the Express API, or (if I was feeling brave) implement this
-functionality via the Websocket API.
+The WebSocket endpoint sends the current session when subscribed and broadcasts
+saved scores to viewers of that match in the same API process. While an active
+match is being viewed, a shared timer adds one random demo player every ten seconds
+until the spare names run out. New players start at zero, are saved in PostgreSQL,
+and appear for all viewers; completed matches never gain demo players.
+Scores change only when saved, not randomly. Concurrent saves are
+last-write-wins; this exercise does not implement conflict detection or
+cross-process notifications.
 
 The session page's existing Next.js cache can also retain
 an earlier snapshot; frontend cache invalidation is not part of this integration.
@@ -118,11 +125,15 @@ npm run dev
 ```
 
 Open [http://localhost:3000](http://localhost:3000) and select a match to view its
-players and simulated score updates. The demo seeds are needed to see example
+players and edit active-match scores. Open the same match in two tabs to see saved
+scores update in both. The demo seeds are needed to see example
 matches in a fresh database.
 
-The API accepts a `PORT` override, but frontend HTTP and WebSocket URLs currently
-point to `localhost:3001`; update those URLs if changing the port or deploying.
+Browser saves use a Next.js rewrite from `/api/sessions/:sessionID/players/:playerID`
+to Express, avoiding browser cross-origin requests. Restart Next.js after changing
+`next.config.ts`. The API accepts a `PORT` override, but server-side fetches,
+the rewrite, and the browser WebSocket URL currently point to `localhost:3001`;
+update those URLs if changing the port or deploying.
 
 ### Checks
 
@@ -147,8 +158,8 @@ Session fetching uses `use cache` to reuse results, but without explicit
 invalidation it can serve stale data. A production version would define freshness
 rules for active versus completed matches and invalidate cached data after writes.
 
-WebSockets avoid repeated polling, although the demo sends a full snapshot every
-two seconds rather than incremental changes. I would measure Core Web Vitals,
+WebSockets avoid repeated polling: the API sends a full snapshot after a score
+save or an automatic player arrival rather than incremental changes. I would measure Core Web Vitals,
 bundle size, and React render costs before adding further optimisations.
 
 ### Efficient handling of images/video
@@ -168,9 +179,8 @@ summary aggregates if calculating them on every request becomes expensive.
 
 Size database pools across all API instances, not just per process.
 
-Replace per-viewer simulation timers with an authoritative game service that persists
-updates and publishes session-scoped events through shared messaging
-infrastructure.
+Extend the single-process broadcast to publish session-scoped events through
+shared messaging infrastructure when running multiple API instances.
 
 Send incremental updates, handle slow consumers, and add reconnection with backoff and snapshot resynchronisation.
 
@@ -211,9 +221,10 @@ Add dependency scanning and security monitoring without logging secrets.
 
 ## Exercise scope and limitations
 
-Session reads are database-backed, but score changes are simulated and not
-persisted. The API uses `GET /match-summaries` for the overview rather than
+Session reads and score edits are database-backed. The API uses
+`GET /match-summaries` for the overview rather than
 `GET /sessions`; the example `POST /sessions` and `PATCH /sessions/:id` routes
-from the brief are not implemented. There is no manual score-editing workflow.
-Those writes would need validation, authorisation, transactions, and real-time
-notification before this could act as a shared game-management system.
+from the brief are not implemented; the focused player-score PATCH route handles
+manual score edits instead. Authentication and authorisation remain missing:
+anyone who can reach the API can edit an active match. This is a local technical
+exercise, not a production-ready game-management system.

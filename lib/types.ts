@@ -2,6 +2,7 @@ export type sessionID = string;
 type sessionStatus = "active" | "completed";
 
 interface PlayerData {
+  playerID: string;
   name: string;
   photoURL: string;
 }

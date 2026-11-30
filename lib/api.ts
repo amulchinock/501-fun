@@ -2,10 +2,21 @@ import express from "express";
 import { WebSocket, WebSocketServer } from "ws";
 import { type ErrorRequestHandler } from "express";
 import { pool } from "./db";
-import { getMatchSummaries, getSession } from "./sessions";
+import { addDemoPlayer, getMatchSummaries, getSession, updatePlayerScore } from "./sessions";
+import { type SessionData } from "./types";
 
 const app = express();
 const port = Number(process.env.PORT ?? 3001);
+const subscriptions = new Map<WebSocket, string>();
+
+function broadcastSession(session: SessionData) {
+  const message = JSON.stringify(session);
+  for (const [socket, sessionID] of subscriptions) {
+    if (sessionID === session.sessionID && socket.readyState === WebSocket.OPEN) {
+      socket.send(message);
+    }
+  }
+}
 
 app.use(express.json());
 
@@ -35,6 +46,38 @@ app.get("/sessions/:id", async (req, res) => {
   res.json(session);
 });
 
+app.patch("/sessions/:sessionID/players/:playerID", async (req, res) => {
+  const gameScore: unknown = req.body?.gameScore;
+  if (typeof gameScore !== "number" || !Number.isInteger(gameScore)
+      || gameScore < 0 || gameScore > 2147483647) {
+    res.status(400).json({ error: "Score must be a whole number between 0 and 2147483647" });
+    return;
+  }
+
+  const { sessionID, playerID } = req.params;
+  const session = await getSession(sessionID);
+  if (!session || !session.players.some((player) => player.playerID === playerID)) {
+    res.status(404).json({ error: "Session or player not found" });
+    return;
+  }
+  if (session.status === "completed") {
+    res.status(409).json({ error: "Completed matches cannot be edited" });
+    return;
+  }
+  if (!await updatePlayerScore(sessionID, playerID, gameScore)) {
+    res.status(409).json({ error: "Match is no longer editable" });
+    return;
+  }
+
+  const updatedSession = await getSession(sessionID);
+  if (!updatedSession) {
+    res.status(404).json({ error: "Session not found" });
+    return;
+  }
+  broadcastSession(updatedSession);
+  res.json(updatedSession);
+});
+
 app.use((_req, res) => {
   res.status(404).json({ error: "Not found" });
 });
@@ -42,6 +85,10 @@ app.use((_req, res) => {
 const handleError: ErrorRequestHandler = (error, _req, res, next) => {
   if (res.headersSent) {
     next(error);
+    return;
+  }
+  if (error instanceof SyntaxError && "status" in error && error.status === 400) {
+    res.status(400).json({ error: "Invalid JSON" });
     return;
   }
   // Do not expose SQL, connection details or credentials to clients.
@@ -62,21 +109,18 @@ const wss = new WebSocketServer({
 });
 
 wss.on("connection", (socket) => {
-  let timer: ReturnType<typeof setInterval> | undefined;
-  socket.on("close", () => clearInterval(timer));
+  socket.on("close", () => subscriptions.delete(socket));
   socket.on("error", (error) => {
     console.error("WebSocket connection error:", error);
   });
 
-  // Each connection runs an independent demo, not a shared gameplay engine.
+  // A client subscribes once; subsequent updates come from saved changes.
   socket.once("message", (data, isBinary) => {
     if (isBinary) {
       socket.close(1008, "A JSON session message is required");
       return;
     }
 
-    // The client supplies only the session ID; stored data is authoritative.
-    // Simulation changes remain in memory and never write to PostgreSQL.
     void (async () => {
       let id: unknown;
 
@@ -92,6 +136,8 @@ wss.on("connection", (socket) => {
         return;
       }
 
+      // Register before loading, so an edit during the query is not missed.
+      subscriptions.set(socket, id);
       const matchData = await getSession(id);
       
       if (!matchData) {
@@ -101,31 +147,7 @@ wss.on("connection", (socket) => {
 
       if (socket.readyState !== WebSocket.OPEN) return;
 
-      timer = setInterval(() => {
-        const names = ["Sarah", "Leisse", "Dom", "Alfie", "Dan", "Richard", "Lauren", "Joe"];
-        const availableNames = names.filter(
-          (name) => !matchData.players.some((player) => player.name === name),
-        );
-
-        if (matchData.status === "active") {
-          if (matchData.players.length > 0) {
-            matchData.players[Math.floor(Math.random() * matchData.players.length)].gameScore++;
-          }
-
-          // Roughly a 4% chance of a new demo player joining.
-          if (Math.random() < 0.04 && availableNames.length > 0) {
-            matchData.players.push({
-              gameScore: 0,
-              photoURL: "profile.png",
-              name: availableNames[Math.floor(Math.random() * availableNames.length)],
-            });
-          }
-        }
-
-        if (socket.readyState === WebSocket.OPEN) {
-          socket.send(JSON.stringify(matchData));
-        }
-      }, 2000);
+      socket.send(JSON.stringify(matchData));
     })().catch(() => {
       socket.close(1011, "Unable to load session");
     });
@@ -136,7 +158,27 @@ wss.on("error", (error) => {
   console.error("WebSocket server error:", error);
 });
 
+// One timer per API process, not per viewer. Scores remain manually editable.
+let addingPlayers = false;
+const joinTimer = setInterval(async () => {
+  if (addingPlayers) return;
+  addingPlayers = true;
+  try {
+    for (const sessionID of new Set(subscriptions.values())) {
+      if (await addDemoPlayer(sessionID)) {
+        const session = await getSession(sessionID);
+        if (session) broadcastSession(session);
+      }
+    }
+  } catch {
+    console.error("Unable to add a demo player.");
+  } finally {
+    addingPlayers = false;
+  }
+}, 10000);
+
 function shutdown() {
+  clearInterval(joinTimer);
   for (const socket of wss.clients) socket.terminate();
   wss.close();
   server.close(() => {

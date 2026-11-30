@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { pool } from "../lib/db";
-import { getMatchSummaries, getSession } from "../lib/sessions";
+import { addDemoPlayer, getMatchSummaries, getSession, updatePlayerScore } from "../lib/sessions";
 
 test("PostgreSQL session queries", async (t) => {
   const client = await pool.connect();
@@ -33,8 +33,8 @@ test("PostgreSQL session queries", async (t) => {
         status: "active",
         videoURL: "https://example.com/video",
         players: [
-          { name: "First", photoURL: "profile.png", gameScore: 1 },
-          { name: "Second", photoURL: "profile.png", gameScore: 2 },
+          { playerID: `${id}-one`, name: "First", photoURL: "profile.png", gameScore: 1 },
+          { playerID: `${id}-two`, name: "Second", photoURL: "profile.png", gameScore: 2 },
         ],
       });
     });
@@ -67,6 +67,43 @@ test("PostgreSQL session queries", async (t) => {
     await t.test("unknown and SQL-like IDs never return another session", async () => {
       assert.equal(await getSession(`${id}-missing`, client), undefined);
       assert.equal(await getSession("' OR 1=1 --", client), undefined);
+    });
+
+    await t.test("updates stored scores and calculated summaries", async () => {
+      assert.equal(await updatePlayerScore(id, `${id}-one`, 22, client), true);
+      const session = await getSession(id, client);
+      assert.equal(session?.players[0].gameScore, 22);
+      const summary = (await getMatchSummaries(client)).find((row) => row.sessionID === id);
+      assert.equal(summary?.averagePlayerScore, 12);
+      assert.equal(await updatePlayerScore(id, "missing-player", 5, client), false);
+      assert.equal(await updatePlayerScore("missing-session", `${id}-one`, 5, client), false);
+    });
+
+    await t.test("does not update completed matches", async () => {
+      await client.query(
+        "INSERT INTO session_players (session_id, player_id, game_score) VALUES ($1, $2, 25)",
+        [emptyId, `${id}-one`],
+      );
+      assert.equal(await updatePlayerScore(emptyId, `${id}-one`, 99, client), false);
+      assert.equal((await getSession(emptyId, client))?.players[0].gameScore, 25);
+    });
+
+    await t.test("adds demo players without duplicates or changing existing scores", async () => {
+      for (let count = 0; count < 8; count++) {
+        assert.equal(await addDemoPlayer(id, client), true);
+      }
+      assert.equal(await addDemoPlayer(id, client), false);
+      const session = await getSession(id, client);
+      assert.equal(session?.players.length, 10);
+      assert.equal(new Set(session?.players.map((player) => player.name)).size, 10);
+      assert.equal(session?.players[0].gameScore, 22);
+      assert.ok(session?.players.slice(2).every((player) => player.gameScore === 0));
+    });
+
+    await t.test("does not add demo players to completed or missing sessions", async () => {
+      assert.equal(await addDemoPlayer(emptyId, client), false);
+      assert.equal(await addDemoPlayer("missing-session", client), false);
+      assert.equal((await getSession(emptyId, client))?.players.length, 1);
     });
 
     await t.test("enforces nonnegative scores", async () => {
